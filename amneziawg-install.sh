@@ -99,7 +99,7 @@ download_package() {
 
     preferred_file="${pkg_base_name}${pkg_postfix_base}.${PKG_EXT}"
     preferred_url="${base_url}${preferred_file}"
-    if wget -q -O "$awg_dir/$preferred_file" "$preferred_url" && [ -s "$awg_dir/$preferred_file" ]; then
+    if curl -fsSL -o "$awg_dir/$preferred_file" "$preferred_url" && [ -s "$awg_dir/$preferred_file" ]; then
         echo "$preferred_file"
         return 0
     fi
@@ -113,7 +113,7 @@ download_package() {
 
     fallback_file="${pkg_base_name}${pkg_postfix_base}.${fallback_ext}"
     fallback_url="${base_url}${fallback_file}"
-    if wget -q -O "$awg_dir/$fallback_file" "$fallback_url" && [ -s "$awg_dir/$fallback_file" ]; then
+    if curl -fsSL -o "$awg_dir/$fallback_file" "$fallback_url" && [ -s "$awg_dir/$fallback_file" ]; then
         echo "$fallback_file"
         return 0
     fi
