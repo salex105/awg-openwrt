@@ -4,13 +4,15 @@
 
 PKG_MANAGER=""
 PKG_EXT=""
+UPGRADE_MODE=0
 
 usage() {
     cat <<EOF
-Usage: ${0##*/} [-h] [-e] [-n]
+Usage: ${0##*/} [-h] [-e] [-n] [-u|--upgrade]
     -h    show this help
     -e    do not install 'luci-i18n-amneziawg-ru' package
     -n    do not configure the amneziawg interface
+    -u, --upgrade    force upgrade installed amneziawg packages
 EOF
     exit 0
 }
@@ -48,12 +50,19 @@ is_pkg_installed() {
 install_local_pkg() {
     pkg_file="$1"
     if [ "$PKG_MANAGER" = "apk" ]; then
-        apk add --allow-untrusted "$pkg_file"
+        if [ "$UPGRADE_MODE" = 1 ]; then
+            apk add --allow-untrusted --upgrade "$pkg_file"
+        else
+            apk add --allow-untrusted "$pkg_file"
+        fi
     else
-        opkg install "$pkg_file"
+        if [ "$UPGRADE_MODE" = 1 ]; then
+            opkg install --force-reinstall "$pkg_file"
+        else
+            opkg install "$pkg_file"
+        fi
     fi
 }
-
 get_pkgarch() {
     PKGARCH_UBUS=$(ubus call system board 2>/dev/null | jsonfilter -e '@.release.arch' 2>/dev/null)
     if [ -n "$PKGARCH_UBUS" ]; then
@@ -133,24 +142,19 @@ install_awg_packages() {
     SUBTARGET=$(ubus call system board | jsonfilter -e '@.release.target' | cut -d '/' -f 2)
     VERSION=$(ubus call system board | jsonfilter -e '@.release.version')
     PKGPOSTFIX_BASE="_v${VERSION}_${PKGARCH}_${TARGET}_${SUBTARGET}"
-    BASE_URL="https://github.com/Slava-Shchipunov/awg-openwrt/releases/download/"
+    BASE_URL="https://github.com/salex105/awg-openwrt/releases/download/"
 
     # Определяем версию AWG протокола по версии OpenWRT
     AWG_VERSION="1.0"
     MAJOR_VERSION=$(echo "$VERSION" | cut -d '.' -f 1)
     PATCH_VERSION=$(echo "$VERSION" | cut -d '.' -f 3)
 
-    if [ "$MAJOR_VERSION" -gt 25 ] || \
-       [ "$MAJOR_VERSION" -eq 25 -a "$PATCH_VERSION" -ge 5 ] || \
-       [ "$MAJOR_VERSION" -eq 24 -a "$PATCH_VERSION" -ge 8 ]; then
+    if [ "$MAJOR_VERSION" -ge 24 ] || \
+       [ "$MAJOR_VERSION" -eq 23 -a "$PATCH_VERSION" -ge 6 ]; then
         AWG_VERSION="3.1"
         LUCI_PACKAGE_NAME="luci-proto-amneziawg"
-    elif [ "$MAJOR_VERSION" -gt 24 ] || \
-       [ "$MAJOR_VERSION" -eq 24 -a "$PATCH_VERSION" -ge 3 ] || \
-       [ "$MAJOR_VERSION" -eq 23 -a "$PATCH_VERSION" -ge 6 ]; then
-        AWG_VERSION="2.0"
-        LUCI_PACKAGE_NAME="luci-proto-amneziawg"
     else
+        AWG_VERSION="1.0"
         LUCI_PACKAGE_NAME="luci-app-amneziawg"
     fi
 
@@ -159,7 +163,7 @@ install_awg_packages() {
     AWG_DIR="/tmp/amneziawg"
     mkdir -p "$AWG_DIR"
 
-    if is_pkg_installed "kmod-amneziawg"; then
+    if is_pkg_installed "kmod-amneziawg" && [ "$UPGRADE_MODE" = 0 ]; then
         echo "kmod-amneziawg already installed"
     else
         KMOD_AMNEZIAWG_FILENAME=$(download_package "kmod-amneziawg" "$PKGPOSTFIX_BASE" "$AWG_DIR" "${BASE_URL}v${VERSION}/")
@@ -180,7 +184,7 @@ install_awg_packages() {
         fi
     fi
 
-    if is_pkg_installed "amneziawg-tools"; then
+    if is_pkg_installed "amneziawg-tools" && [ "$UPGRADE_MODE" = 0 ]; then
         echo "amneziawg-tools already installed"
     else
         AMNEZIAWG_TOOLS_FILENAME=$(download_package "amneziawg-tools" "$PKGPOSTFIX_BASE" "$AWG_DIR" "${BASE_URL}v${VERSION}/")
@@ -202,7 +206,7 @@ install_awg_packages() {
     fi
 
     # Проверяем оба возможных названия пакета
-    if is_pkg_installed "luci-proto-amneziawg" || is_pkg_installed "luci-app-amneziawg"; then
+    if { is_pkg_installed "luci-proto-amneziawg" || is_pkg_installed "luci-app-amneziawg"; } && [ "$UPGRADE_MODE" = 0 ]; then
         echo "$LUCI_PACKAGE_NAME already installed"
     else
         LUCI_AMNEZIAWG_FILENAME=$(download_package "$LUCI_PACKAGE_NAME" "$PKGPOSTFIX_BASE" "$AWG_DIR" "${BASE_URL}v${VERSION}/")
@@ -437,11 +441,21 @@ configure_amneziawg_interface() {
 ASK_FOR_TRANSLATION=1
 ASK_FOR_INTERFACE_CONFIG=1
 
-while getopts ":ehn" opt; do
+ARGS=""
+for arg in "$@"; do
+    case "$arg" in
+        --upgrade) ARGS="$ARGS -u" ;;
+        *) ARGS="$ARGS $arg" ;;
+    esac
+done
+set -- $ARGS
+
+while getopts ":ehnu" opt; do
     case "$opt" in
         h) usage ;;
         e) ASK_FOR_TRANSLATION=0 ;;
         n) ASK_FOR_INTERFACE_CONFIG=0 ;;
+        u) UPGRADE_MODE=1 ;;
         \?) echo "Unknown option -$OPTARG" >&2; usage ;;
     esac
 done
