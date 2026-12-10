@@ -162,7 +162,18 @@ install_awg_packages() {
 
     AWG_DIR="/tmp/amneziawg"
     mkdir -p "$AWG_DIR"
-
+    
+    if [ "$UPGRADE_MODE" = 0 ] && { is_pkg_installed "kmod-amneziawg" || is_pkg_installed "amneziawg-tools" || is_pkg_installed "luci-proto-amneziawg" || is_pkg_installed "luci-app-amneziawg"; }; then
+        INSTALLED_VER=$(opkg list-installed 2>/dev/null | grep "^luci-proto-amneziawg " | awk '{print $3}')
+        [ -z "$INSTALLED_VER" ] && INSTALLED_VER=$(apk info -v luci-proto-amneziawg 2>/dev/null)
+        printf "\033[33;1mОбнаружены установленные пакеты AmneziaWG (${INSTALLED_VER:-старая версия}). Обновить до $AWG_VERSION? (Y/n) [Y]: \033[0m"
+        read UPGRADE_ANSWER
+        UPGRADE_ANSWER=${UPGRADE_ANSWER:-y}
+        if [ "$UPGRADE_ANSWER" = "y" ] || [ "$UPGRADE_ANSWER" = "Y" ]; then
+            UPGRADE_MODE=1
+        fi
+    fi
+    
     if is_pkg_installed "kmod-amneziawg" && [ "$UPGRADE_MODE" = 0 ]; then
         echo "kmod-amneziawg already installed"
     else
@@ -234,7 +245,7 @@ install_awg_packages() {
         INSTALL_RU_LANG=${INSTALL_RU_LANG:-n}
 
         if [ "$INSTALL_RU_LANG" = "y" ] || [ "$INSTALL_RU_LANG" = "Y" ]; then
-            if is_pkg_installed "luci-i18n-amneziawg-ru"; then
+            if is_pkg_installed "luci-i18n-amneziawg-ru" && [ "$UPGRADE_MODE" = 0 ]; then
                 echo "luci-i18n-amneziawg-ru already installed"
             else
                 LUCI_I18N_AMNEZIAWG_RU_FILENAME=$(download_package "luci-i18n-amneziawg-ru" "$PKGPOSTFIX_BASE" "$AWG_DIR" "${BASE_URL}v${VERSION}/")
